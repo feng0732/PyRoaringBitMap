@@ -110,7 +110,9 @@ cdef class AbstractBitMap:
             assert values is None and not copy_on_write
             return
         cdef vector[uint32_t] buff_vect
-        cdef unsigned[:] buff
+        cdef uint32_t* fast_arr = NULL
+        cdef Py_ssize_t fast_n = 0
+        cdef int fast_rc
         if values is None:
             self._c_bitmap = croaring.roaring_bitmap_create()
         elif isinstance(values, AbstractBitMap):
@@ -125,23 +127,26 @@ cdef class AbstractBitMap:
                 self._c_bitmap = croaring.roaring_bitmap_create()
             else:
                 self._c_bitmap = croaring.roaring_bitmap_from_range(start, stop, step)
-        elif isinstance(values, array.array):
-            size = len(values)
-            if size == 0:
-                self._c_bitmap = croaring.roaring_bitmap_create()
-            else:
-                buff = <array.array> values
-                self._c_bitmap = croaring.roaring_bitmap_of_ptr(size, &buff[0])
         else:
-            try:
-                size = len(values)
-            except TypeError:  # object has no length, creating a list
-                values = list(values)
-                size = len(values)
-            self._c_bitmap = croaring.roaring_bitmap_create()
-            if size > 0:
-                buff_vect = values
-                croaring.roaring_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
+            # Fast path for any integer buffer (array.array of any integer
+            # type, numpy arrays, memoryview, bytes, ...).  The extracted
+            # array is validated with list-equivalent range rules and
+            # sorted for efficient bulk insertion.
+            fast_rc = _extract_sorted_u32(values, &fast_arr, &fast_n)
+            if fast_rc == 0:
+                self._c_bitmap = croaring.roaring_bitmap_of_ptr(<size_t>fast_n, fast_arr)
+                free(fast_arr)
+                fast_arr = NULL
+            else:
+                try:
+                    size = len(values)
+                except TypeError:  # object has no length, creating a list
+                    values = list(values)
+                    size = len(values)
+                self._c_bitmap = croaring.roaring_bitmap_create()
+                if size > 0:
+                    buff_vect = values
+                    croaring.roaring_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
         if not isinstance(values, AbstractBitMap):
             croaring.roaring_bitmap_set_copy_on_write(self._c_bitmap, copy_on_write)
             self._h_val = 0
@@ -843,7 +848,9 @@ cdef class AbstractBitMap64:
             assert values is None
             return
         cdef vector[uint64_t] buff_vect
-        cdef uint64_t[:] buff
+        cdef uint64_t* fast_arr = NULL
+        cdef Py_ssize_t fast_n = 0
+        cdef int fast_rc
         if values is None:
             self._c_bitmap = croaring.roaring64_bitmap_create()
         elif isinstance(values, AbstractBitMap64):
@@ -858,23 +865,24 @@ cdef class AbstractBitMap64:
                 self._c_bitmap = croaring.roaring64_bitmap_create()
             else:
                 self._c_bitmap = croaring.roaring64_bitmap_from_range(start, stop, step)
-        elif isinstance(values, array.array):
-            size = len(values)
-            if size == 0:
-                self._c_bitmap = croaring.roaring64_bitmap_create()
-            else:
-                buff = <array.array> values
-                self._c_bitmap = croaring.roaring64_bitmap_of_ptr(size, &buff[0])
         else:
-            try:
-                size = len(values)
-            except TypeError:  # object has no length, creating a list
-                values = list(values)
-                size = len(values)
-            self._c_bitmap = croaring.roaring64_bitmap_create()
-            if size > 0:
-                buff_vect = values
-                croaring.roaring64_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
+            # Fast path for any integer buffer (array.array of any integer
+            # type, numpy arrays, memoryview, bytes, ...).
+            fast_rc = _extract_sorted_u64(values, &fast_arr, &fast_n)
+            if fast_rc == 0:
+                self._c_bitmap = croaring.roaring64_bitmap_of_ptr(<size_t>fast_n, fast_arr)
+                free(fast_arr)
+                fast_arr = NULL
+            else:
+                try:
+                    size = len(values)
+                except TypeError:  # object has no length, creating a list
+                    values = list(values)
+                    size = len(values)
+                self._c_bitmap = croaring.roaring64_bitmap_create()
+                if size > 0:
+                    buff_vect = values
+                    croaring.roaring64_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
         if not isinstance(values, AbstractBitMap64):
             self._h_val = 0
         if optimize:

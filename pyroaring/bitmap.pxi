@@ -47,7 +47,9 @@ cdef class BitMap(AbstractBitMap):
         BitMap([3, 8, 12, 18, 55])
         """
         cdef vector[uint32_t] buff_vect
-        cdef unsigned[:] buff
+        cdef uint32_t* fast_arr = NULL
+        cdef Py_ssize_t fast_n = 0
+        cdef int fast_rc
         for values in all_values:
             if isinstance(values, AbstractBitMap):
                 self |= values
@@ -62,18 +64,22 @@ cdef class BitMap(AbstractBitMap):
                     self.add_range(start, stop)
                 else:
                     self |= AbstractBitMap(values, copy_on_write=self.copy_on_write)
-            elif isinstance(values, array.array) and len(values) > 0:
-                buff = <array.array> values
-                croaring.roaring_bitmap_add_many(self._c_bitmap, len(values), &buff[0])
             else:
-                try:
-                    size = len(values)
-                except TypeError:  # object has no length, creating a list
-                    values = list(values)
-                    size = len(values)
-                if size > 0:
-                    buff_vect = values
-                    croaring.roaring_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
+                fast_rc = _extract_sorted_u32(values, &fast_arr, &fast_n)
+                if fast_rc == 0:
+                    if fast_n > 0:
+                        croaring.roaring_bitmap_add_many(self._c_bitmap, <size_t>fast_n, fast_arr)
+                    free(fast_arr)
+                    fast_arr = NULL
+                else:
+                    try:
+                        size = len(values)
+                    except TypeError:  # object has no length, creating a list
+                        values = list(values)
+                        size = len(values)
+                    if size > 0:
+                        buff_vect = values
+                        croaring.roaring_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
 
     def discard(self, uint32_t value):
         """
@@ -318,7 +324,9 @@ cdef class BitMap64(AbstractBitMap64):
         BitMap64([3, 8, 12, 18, 55])
         """
         cdef vector[uint64_t] buff_vect
-        cdef uint64_t[:] buff
+        cdef uint64_t* fast_arr = NULL
+        cdef Py_ssize_t fast_n = 0
+        cdef int fast_rc
         for values in all_values:
             if isinstance(values, AbstractBitMap64):
                 self |= values
@@ -333,18 +341,22 @@ cdef class BitMap64(AbstractBitMap64):
                     self.add_range(start, stop)
                 else:
                     self |= AbstractBitMap64(values)
-            elif isinstance(values, array.array) and len(values) > 0:
-                buff = <array.array> values
-                croaring.roaring64_bitmap_add_many(self._c_bitmap, len(values), &buff[0])
             else:
-                try:
-                    size = len(values)
-                except TypeError:  # object has no length, creating a list
-                    values = list(values)
-                    size = len(values)
-                if size > 0:
-                    buff_vect = values
-                    croaring.roaring64_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
+                fast_rc = _extract_sorted_u64(values, &fast_arr, &fast_n)
+                if fast_rc == 0:
+                    if fast_n > 0:
+                        croaring.roaring64_bitmap_add_many(self._c_bitmap, <size_t>fast_n, fast_arr)
+                    free(fast_arr)
+                    fast_arr = NULL
+                else:
+                    try:
+                        size = len(values)
+                    except TypeError:  # object has no length, creating a list
+                        values = list(values)
+                        size = len(values)
+                    if size > 0:
+                        buff_vect = values
+                        croaring.roaring64_bitmap_add_many(self._c_bitmap, size, &buff_vect[0])
 
     def discard(self, uint64_t value):
         """

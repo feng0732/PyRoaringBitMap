@@ -3,6 +3,7 @@
 
 include 'version.pxi'
 include 'croaring_version.pxi'
+include 'buffer_support.pxi'
 include 'abstract_bitmap.pxi'
 include 'frozen_bitmap.pxi'
 include 'bitmap.pxi'
